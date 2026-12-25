@@ -1,0 +1,36 @@
+name: Lithuania OSM
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: osm-publication
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          javac -d classes Osm*.java
+          mkdir output
+          java -Xmx3g -cp classes lt.vaidas.kelioneskydelis.OsmRoadPack lt.pbf output/roads-lt.bin --refresh
+          java -Xmx3g -cp classes lt.vaidas.kelioneskydelis.OsmEnforcementPack lt.pbf output/enforcement-lt.tsv
+          cd output
+          test $(stat -c%s roads-lt.bin) -gt 30000000
+          test $(wc -l < enforcement-lt.tsv) -gt 300
+          zip -0 lithuania-osm.zip roads-lt.bin enforcement-lt.tsv
+          unzip -t lithuania-osm.zip
+          echo '© OpenStreetMap contributors https://www.openstreetmap.org/copyright · ODbL 1.0 https://opendatacommons.org/licenses/odbl/1-0/ · https://download.geofabrik.de/europe/lithuania.html' > README.md
+          cd ..
+          git add -f output/lithuania-osm.zip output/README.md
+          tree=$(git write-tree)
+          commit=$(git -c user.name=OSM -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit-tree "$tree:output" -m "Lithuania OSM $(date -u +%F)")
+          git push origin "$commit:refs/heads/data" --force
